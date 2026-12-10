@@ -1,0 +1,195 @@
+{
+  "entities": {
+    "PaymentConfig": {
+      "title": "PaymentConfig",
+      "description": "Admin-managed Mobile Money deposit details and UGX VIP plan pricing.",
+      "type": "object",
+      "properties": {
+        "depositNumber": {
+          "type": "string",
+          "description": "Mobile Money phone number for VIP deposits (default 0700931968)."
+        },
+        "depositNetwork": {
+          "type": "string",
+          "description": "Mobile Money network label (e.g., Airtel Money Uganda)."
+        },
+        "accountName": {
+          "type": "string",
+          "description": "Recipient account display name."
+        },
+        "weeklyPriceUgx": {
+          "type": "integer",
+          "description": "Weekly VIP access price in UGX."
+        },
+        "monthlyPriceUgx": {
+          "type": "integer",
+          "description": "Monthly VIP access price in UGX."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest update (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "depositNumber",
+        "depositNetwork",
+        "accountName",
+        "weeklyPriceUgx",
+        "monthlyPriceUgx",
+        "updatedAt"
+      ]
+    },
+    "VipEntitlement": {
+      "title": "VipEntitlement",
+      "description": "Admin-issued VIP access pass for a specific user UID.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the entitled user."
+        },
+        "userEmail": {
+          "type": "string",
+          "description": "Email address of the entitled user."
+        },
+        "tier": {
+          "type": "string",
+          "enum": ["VIP", "FREE"],
+          "description": "Current entitlement tier."
+        },
+        "planId": {
+          "type": "string",
+          "enum": ["VIP_WEEKLY", "VIP_MONTHLY", "ADMIN_GRANT"],
+          "description": "Plan identifier."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ACTIVE", "REVOKED"],
+          "description": "Activation status."
+        },
+        "expiresAtMillis": {
+          "type": "integer",
+          "description": "Epoch milliseconds when the VIP pass expires."
+        },
+        "grantedBy": {
+          "type": "string",
+          "description": "Admin email or UID that approved the entitlement."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of initial grant."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "userId",
+        "userEmail",
+        "tier",
+        "planId",
+        "status",
+        "expiresAtMillis",
+        "grantedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "VipPaymentRequest": {
+      "title": "VipPaymentRequest",
+      "description": "User-submitted deposit confirmation awaiting admin verification.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Submitting user's Firebase Auth UID."
+        },
+        "userEmail": {
+          "type": "string",
+          "description": "Submitting user's email."
+        },
+        "userName": {
+          "type": "string",
+          "description": "Submitting user's display name."
+        },
+        "planId": {
+          "type": "string",
+          "enum": ["VIP_WEEKLY", "VIP_MONTHLY"],
+          "description": "Requested VIP plan."
+        },
+        "amountUgx": {
+          "type": "integer",
+          "description": "Deposited amount in UGX."
+        },
+        "depositNumber": {
+          "type": "string",
+          "description": "Deposit destination number used."
+        },
+        "payerPhone": {
+          "type": "string",
+          "description": "Sender phone number."
+        },
+        "transactionRef": {
+          "type": "string",
+          "description": "Mobile Money transaction ID or reference."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "APPROVED", "REJECTED"],
+          "description": "Review status."
+        },
+        "adminNote": {
+          "type": "string",
+          "description": "Optional note from admin."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of submission."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last status change."
+        }
+      },
+      "required": [
+        "userId",
+        "userEmail",
+        "userName",
+        "planId",
+        "amountUgx",
+        "depositNumber",
+        "payerPhone",
+        "transactionRef",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/app_config/{configId}": {
+      "schema": {
+        "$ref": "#/entities/PaymentConfig"
+      },
+      "description": "Global VIP deposit configuration document (vip_payment)."
+    },
+    "/vip_entitlements/{userId}": {
+      "schema": {
+        "$ref": "#/entities/VipEntitlement"
+      },
+      "description": "Per-user VIP entitlement document keyed by Firebase Auth UID."
+    },
+    "/vip_requests/{requestId}": {
+      "schema": {
+        "$ref": "#/entities/VipPaymentRequest"
+      },
+      "description": "VIP deposit payment submissions awaiting owner verification."
+    }
+  }
+}

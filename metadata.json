@@ -1,0 +1,6 @@
+{
+  "name": "Aviator Predictor",
+  "description": "Live flight multiplier predictions, UGX risk strategy lab, streak telemetry, and SHA-512 provably-fair verifier.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

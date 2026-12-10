@@ -1,0 +1,124 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything not explicitly matched
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email == 'smiiro97@gmail.com';
+    }
+
+    function isValidPaymentConfig(data) {
+      return data.depositNumber is string && data.depositNumber.size() >= 7 && data.depositNumber.size() <= 24 &&
+        data.depositNetwork is string && data.depositNetwork.size() >= 2 && data.depositNetwork.size() <= 60 &&
+        data.accountName is string && data.accountName.size() >= 2 && data.accountName.size() <= 60 &&
+        data.weeklyPriceUgx is int && data.weeklyPriceUgx >= 1000 && data.weeklyPriceUgx <= 10000000 &&
+        data.monthlyPriceUgx is int && data.monthlyPriceUgx >= 1000 && data.monthlyPriceUgx <= 20000000 &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidVipEntitlement(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 150 &&
+        data.tier in ['VIP', 'FREE'] &&
+        data.planId in ['VIP_WEEKLY', 'VIP_MONTHLY', 'ADMIN_GRANT'] &&
+        data.status in ['ACTIVE', 'REVOKED'] &&
+        data.expiresAtMillis is int && data.expiresAtMillis >= 0 &&
+        data.grantedBy is string && data.grantedBy.size() >= 3 && data.grantedBy.size() <= 150 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidVipRequest(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 150 &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 100 &&
+        data.planId in ['VIP_WEEKLY', 'VIP_MONTHLY'] &&
+        data.amountUgx is int && data.amountUgx >= 1000 && data.amountUgx <= 20000000 &&
+        data.depositNumber is string && data.depositNumber.size() >= 7 && data.depositNumber.size() <= 24 &&
+        data.payerPhone is string && data.payerPhone.size() >= 7 && data.payerPhone.size() <= 24 &&
+        data.transactionRef is string && data.transactionRef.size() >= 4 && data.transactionRef.size() <= 60 &&
+        data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+        (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 200)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // 1. Global payment configuration (readable by signed-in users, writable only by Admin)
+    match /app_config/{configId} {
+      allow get: if isSignedIn() && configId == 'vip_payment';
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        configId == 'vip_payment' &&
+        incoming().keys().hasAll(['depositNumber', 'depositNetwork', 'accountName', 'weeklyPriceUgx', 'monthlyPriceUgx', 'updatedAt']) &&
+        incoming().keys().hasOnly(['depositNumber', 'depositNetwork', 'accountName', 'weeklyPriceUgx', 'monthlyPriceUgx', 'updatedAt']) &&
+        isValidPaymentConfig(incoming());
+      allow update: if isAdmin() &&
+        configId == 'vip_payment' &&
+        incoming().keys().hasAll(['depositNumber', 'depositNetwork', 'accountName', 'weeklyPriceUgx', 'monthlyPriceUgx', 'updatedAt']) &&
+        incoming().keys().hasOnly(['depositNumber', 'depositNetwork', 'accountName', 'weeklyPriceUgx', 'monthlyPriceUgx', 'updatedAt']) &&
+        isValidPaymentConfig(incoming());
+      allow delete: if false;
+    }
+
+    // 2. Per-user VIP entitlements (owner can read own entitlement; ONLY Admin can create/update/list)
+    match /vip_entitlements/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(userId) &&
+        incoming().keys().hasAll(['userId', 'userEmail', 'tier', 'planId', 'status', 'expiresAtMillis', 'grantedBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'userEmail', 'tier', 'planId', 'status', 'expiresAtMillis', 'grantedBy', 'createdAt', 'updatedAt']) &&
+        isValidVipEntitlement(incoming(), userId);
+      allow update: if isAdmin() &&
+        isValidId(userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidVipEntitlement(incoming(), userId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['userEmail', 'tier', 'planId', 'status', 'expiresAtMillis', 'grantedBy', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // 3. VIP payment submissions (users create PENDING & read their own; Admin reviews all & approves/rejects)
+    match /vip_requests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() &&
+        isValidId(requestId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'PENDING' &&
+        incoming().keys().hasAll(['userId', 'userEmail', 'userName', 'planId', 'amountUgx', 'depositNumber', 'payerPhone', 'transactionRef', 'status', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'userEmail', 'userName', 'planId', 'amountUgx', 'depositNumber', 'payerPhone', 'transactionRef', 'status', 'adminNote', 'createdAt', 'updatedAt']) &&
+        isValidVipRequest(incoming());
+      allow update: if isAdmin() &&
+        isValidId(requestId) &&
+        existing().status == 'PENDING' &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidVipRequest(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+  }
+}
